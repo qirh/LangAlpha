@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/lib/queryKeys';
 import { runAuthResets } from '@/lib/authResets';
+import type { Thread } from '@/types/api';
 import {
-  cachedThreadRow, cachedThreadTitle, dropThreadFromViews, holdThreadTitle, patchThreadHandle, patchThreadTitle, patchThreadTuning,
+  cachedThreadRow, cachedThreadTitle, dropThreadFromViews, holdThreadTitle, insertOptimisticThread, patchThreadHandle, patchThreadTitle, patchThreadTuning,
 } from '@/lib/threadListCache';
 
 describe('patchThreadTitle', () => {
@@ -230,5 +231,32 @@ describe("the bots' conversations, which the bots list carries", () => {
     const before = qc.getQueryData(key);
     patchThreadTitle(qc, 't-other', 'Rates');
     expect(qc.getQueryData(key)).toBe(before);
+  });
+});
+
+describe('insertOptimisticThread', () => {
+  const row = (id: string, groupChat: boolean) => ({ thread_id: id, workspace_id: 'ws-1', group_chat: groupChat }) as unknown as Thread;
+  const seed = () => {
+    const qc = new QueryClient();
+    const threadsKey = queryKeys.threads.page('ws-1', 20);
+    const chatsKey = queryKeys.threads.groupChats('ws-1', false);
+    qc.setQueryData(threadsKey, { threads: [], total: 0 });
+    qc.setQueryData(chatsKey, { threads: [], total: 0 });
+    const ids = (key: readonly unknown[]) => qc.getQueryData<{ threads: Thread[] }>(key)?.threads.map((t) => t.thread_id);
+    return { qc, ids, threadsKey, chatsKey };
+  };
+
+  it('keeps a regular thread out of the group chat list', () => {
+    const { qc, ids, threadsKey, chatsKey } = seed();
+    insertOptimisticThread(qc, row('t1', false));
+    expect(ids(threadsKey)).toEqual(['t1']);
+    expect(ids(chatsKey)).toEqual([]);
+  });
+
+  it('puts a group chat only in the group chat lists', () => {
+    const { qc, ids, threadsKey, chatsKey } = seed();
+    insertOptimisticThread(qc, row('g1', true));
+    expect(ids(chatsKey)).toEqual(['g1']);
+    expect(ids(threadsKey)).toEqual([]);
   });
 });
